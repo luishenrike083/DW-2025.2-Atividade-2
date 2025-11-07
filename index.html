@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Buscador de IP - IP API</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+</head>
+<body>
+  <div class="container mt-5">
+    <div class="card shadow-sm">
+      <div class="card-header bg-dark text-white">
+        <h1 class="h4 mb-0 text-center">
+          <i class="bi bi-geo-alt-fill"></i> Buscador de Informações de IP
+        </h1>
+      </div>
+      <div class="card-body">
+        <form id="ipForm" class="mb-4">
+          <div class="input-group">
+            <input type="text" class="form-control" id="ipInput" placeholder="Digite um endereço IP (ex: 8.8.8.8)" required>
+            <button type="submit" class="btn btn-primary" id="searchBtn">
+              <i class="bi bi-search"></i> Pesquisar
+            </button>
+          </div>
+        </form>
+
+        <div id="resultsTableContainer" class="table-responsive">
+          </div>
+
+        <div id="emptyMessage" class="text-center text-muted py-4" style="display: none;">
+          <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+          <p class="mt-2">Nenhuma pesquisa realizada ainda. Insira um IP acima!</p>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  
+  <script>
+    document.addEventListener('DOMContentLoaded', () => { 
+      const IPINFO_TOKEN = 'e3c5c49af360b7';
+      const API_URL = 'http://localhost:3000/ips';
+
+      const formularioIp = document.getElementById('ipForm');
+      const campoIp = document.getElementById('ipInput');
+      const botaoPesquisar = document.getElementById('searchBtn');
+      const containerTabelaResultados = document.getElementById('resultsTableContainer');
+      const mensagemVazio = document.getElementById('emptyMessage');
+
+      let listaDadosIp = [];
+
+      function atualizarInterface() {
+        const temDados = listaDadosIp.length > 0;
+        mensagemVazio.style.display = temDados ? 'none' : 'block';
+        containerTabelaResultados.style.display = temDados ? 'block' : 'none';
+        if (temDados) {
+          renderizarTabela(listaDadosIp);
+        } else {
+          containerTabelaResultados.innerHTML = '';
+        }
+      }
+
+      function renderizarTabela() {
+        const htmlTabela = `
+          <table class="table table-hover table-striped table-sm">
+            <thead class="table-light">
+              <tr>
+                <th>IP</th>
+                <th>Organização</th>
+                <th>País</th>
+                <th>Cidade</th>
+                <th class="text-center">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${listaDadosIp.map((data) => `
+                <tr>
+                  <td><strong>${data.ip || 'N/A'}</strong></td>
+                  <td>${data.org || 'N/A'}</td>
+                  <td>${data.country || 'N/A'}</td>
+                  <td>${data.city || 'N/A'}</td>
+                  <td class="text-center">
+                    <button class="btn btn-sm btn-danger remove-btn" data-id="${data.id}" title="Remover">
+                      <i class="bi bi-x-circle"></i>
+                    </button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+        containerTabelaResultados.innerHTML = htmlTabela;
+      }
+
+      async function buscarInfoIp(ip) {
+        const url = `https://ipinfo.io/${ip}/json?token=${IPINFO_TOKEN}`;
+        try {
+          const response = await fetch(url);
+          if (!response.ok) {
+            throw new Error(`Erro na API: ${response.statusText}`);
+          }
+          return await response.json();
+        } catch (erro) {
+          console.error("Falha ao buscar dados do IP:", erro);
+          alert("Não foi possível obter as informações para este IP. Verifique o console para mais detalhes.");
+          return null;
+        }
+      }
+
+      async function carregarDadosIniciais() {
+        try {
+          const response = await fetch(API_URL);
+          listaDadosIp = await response.json();
+          listaDadosIp.reverse(); // Para mostrar os mais recentes primeiro
+          atualizarInterface();
+        } catch (erro) {
+          console.error("Falha ao carregar dados do servidor:", erro);
+          alert("Não foi possível conectar ao servidor de dados (db.json). Verifique se o json-server está rodando.");
+        }
+      }
+
+      async function removerIp(id) {
+        try {
+          await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+          listaDadosIp = listaDadosIp.filter(item => item.id !== id);
+          atualizarInterface();
+        } catch (erro) {
+          console.error("Falha ao remover IP:", erro);
+          alert("Não foi possível remover o IP.");
+        }
+      }
+
+      async function manipularEnvioFormulario(event) {
+        event.preventDefault();
+        const enderecoIp = campoIp.value.trim();
+
+        if (!enderecoIp) {
+          alert('Por favor, digite um endereço IP.');
+          return;
+        }
+
+        if (listaDadosIp.some(item => item.ip === enderecoIp)) {
+          alert('Este endereço IP já está na lista.');
+          return;
+        }
+
+        botaoPesquisar.disabled = true;
+        botaoPesquisar.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Buscando...';
+
+        const infoIp = await buscarInfoIp(enderecoIp);
+
+        if (infoIp) {
+          try {
+            const response = await fetch(API_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(infoIp)
+            });
+            const novoIpSalvo = await response.json();
+            listaDadosIp.unshift(novoIpSalvo);
+            atualizarInterface();
+            formularioIp.reset();
+          } catch (erro) {
+            console.error("Falha ao salvar novo IP:", erro);
+            alert("Não foi possível salvar o novo IP no servidor.");
+          }
+        }
+
+        botaoPesquisar.disabled = false;
+        botaoPesquisar.innerHTML = '<i class="bi bi-search"></i> Pesquisar';
+      }
+
+      function manipularCliqueTabela(event) {
+        const botaoRemover = event.target.closest('.remove-btn');
+        if (botaoRemover) {
+          const idParaRemover = botaoRemover.dataset.id;
+          removerIp(idParaRemover);
+        }
+      }
+
+      formularioIp.addEventListener('submit', manipularEnvioFormulario);
+      containerTabelaResultados.addEventListener('click', manipularCliqueTabela);
+      carregarDadosIniciais();
+    });
+  </script>
+</body>
+</html>
